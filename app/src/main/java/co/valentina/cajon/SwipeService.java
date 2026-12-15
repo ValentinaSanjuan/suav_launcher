@@ -1,49 +1,83 @@
 package co.valentina.cajon;
 
-import android.accessibilityservice.AccessibilityService;
-import android.accessibilityservice.GestureDescription;
 import android.app.ActivityOptions;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.app.usage.UsageEvents;
+import android.app.usage.UsageStatsManager;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
-import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.os.Build;
 import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.WindowInsets;
 import android.view.WindowManager;
-import android.view.accessibility.AccessibilityEvent;
-import android.view.accessibility.AccessibilityNodeInfo;
-import android.view.accessibility.AccessibilityWindowInfo;
 import android.widget.Toast;
 
 /**
  * Abre el cajón al deslizar hacia arriba sobre la pantalla de inicio del teléfono.
  *
- * Pone una franja invisible en la parte baja, solo mientras el inicio está al frente. De las
- * ventanas lee únicamente a qué app pertenecen; no lee ni guarda su contenido.
+ * Pone una franja invisible en la parte baja, solo mientras el inicio está al frente. Para saberlo
+ * consulta qué app se abrió de última (acceso al uso) mientras la pantalla está encendida.
  */
-public final class SwipeService extends AccessibilityService {
+public final class SwipeService extends Service {
+    private static final String CHANNEL = "deslizar";
+    private static final long CHECK_EVERY = 400;
+
     private static SwipeService running;
 
-    private final Handler handler = new Handler(Looper.getMainLooper());
-    private final Runnable evaluate = this::evaluate;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Runnable check = this::check;
+    private HandlerThread thread;
+    private Handler background;
     private WindowManager windows;
     private WindowManager.LayoutParams params;
     private View strip;
     private boolean shown;
-    private boolean highlightNext;
-    private String lastPackage = "";
+    private boolean highlightNext = true;
 
-    static boolean isRunning() {
-        return running != null;
+    // Solo se usan en el hilo de fondo.
+    private long lastEvent;
+    private String frontPackage = "";
+
+    private final BroadcastReceiver screen = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            background.removeCallbacks(check);
+            if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())) background.post(check);
+        }
+    };
+
+    /** Están dados los dos permisos que necesita el gesto. */
+    static boolean hasPermissions(Context c) {
+        return Settings.canDrawOverlays(c) && AppStore.hasUsageAccess(c);
+    }
+
+    /** Enciende o apaga el servicio según el ajuste y los permisos actuales. */
+    static void sync(Context c) {
+        Intent intent = new Intent(c, SwipeService.class);
+        try {
+            if (Prefs.readSwipeEnabled(c) && hasPermissions(c)) c.startForegroundService(intent);
+            else c.stopService(intent);
+        } catch (RuntimeException ignored) {
+            // El sistema no permite iniciarlo en este momento; se reintenta al abrir Cajón.
+        }
     }
 
     /** Cambió la altura de la zona: se muestra un momento al volver al inicio. */
@@ -51,64 +85,102 @@ public final class SwipeService extends AccessibilityService {
         if (running != null) running.highlightNext = true;
     }
 
-    @Override protected void onServiceConnected() {
+    @Override public void onCreate() {
+        super.onCreate();
+        startForeground(1, notification());
         windows = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
         strip = new Strip(this);
+        thread = new HandlerThread("cajon-inicio");
+        thread.start();
+        background = new Handler(thread.getLooper());
+        IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_ON);
+        filter.addAction(Intent.ACTION_SCREEN_OFF);
+        registerReceiver(screen, filter);
         running = this;
-        highlightNext = true;
-        evaluateSoon();
+        PowerManager power = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        if (power.isInteractive()) background.post(check);
     }
 
-    @Override public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                && event.getPackageName() != null) {
-            lastPackage = event.getPackageName().toString();
-        }
-        evaluateSoon();
+    @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        // Android exige repetirlo en cada inicio en primer plano.
+        startForeground(1, notification());
+        return START_STICKY;
     }
 
-    @Override public void onInterrupt() {}
-
-    @Override public boolean onUnbind(Intent intent) {
-        stop();
-        return super.onUnbind(intent);
+    @Override public IBinder onBind(Intent intent) {
+        return null;
     }
 
     @Override public void onDestroy() {
-        stop();
+        running = null;
+        unregisterReceiver(screen);
+        thread.quitSafely();
+        main.removeCallbacksAndMessages(null);
+        hide();
         super.onDestroy();
     }
 
-    private void stop() {
-        handler.removeCallbacksAndMessages(null);
-        hide();
-        if (running == this) running = null;
+    private Notification notification() {
+        NotificationChannel channel = new NotificationChannel(
+                CHANNEL, getString(R.string.swipe_label), NotificationManager.IMPORTANCE_MIN);
+        channel.setShowBadge(false);
+        ((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).createNotificationChannel(channel);
+        PendingIntent open = PendingIntent.getActivity(this, 0,
+                new Intent(this, LauncherActivity.class), PendingIntent.FLAG_IMMUTABLE);
+        return new Notification.Builder(this, CHANNEL)
+                .setSmallIcon(R.drawable.ic_up)
+                .setContentTitle(getString(R.string.swipe_label))
+                .setContentText(getString(R.string.swipe_description))
+                .setContentIntent(open)
+                .setOngoing(true)
+                .build();
     }
 
-    private void evaluateSoon() {
-        handler.removeCallbacks(evaluate);
-        handler.postDelayed(evaluate, 80);
+    // ---- ¿Está el inicio al frente? ----
+
+    private void check() {
+        boolean home = false;
+        try {
+            readEvents();
+            home = frontPackage.equals(homePackage());
+        } catch (RuntimeException ignored) {
+            // Teléfono aún bloqueado tras reiniciar, o permiso retirado: se oculta la franja.
+        }
+        boolean visible = home;
+        main.post(() -> {
+            if (running != this) return;
+            if (visible) show();
+            else hide();
+        });
+        background.postDelayed(check, CHECK_EVERY);
     }
 
-    private void evaluate() {
-        if (isHomeInFront()) show();
-        else hide();
+    private void readEvents() {
+        UsageStatsManager usage = (UsageStatsManager) getSystemService(Context.USAGE_STATS_SERVICE);
+        long now = System.currentTimeMillis();
+        if (lastEvent > now) lastEvent = 0; // cambiaron la hora del teléfono
+        // La primera vez se mira más atrás para encontrar la app que ya estaba abierta.
+        long from = lastEvent == 0 ? now - 6L * 60 * 60 * 1000 : Math.max(lastEvent, now - 10 * 60 * 1000);
+        UsageEvents events = usage.queryEvents(from, now + 1000);
+        if (events == null) return;
+        UsageEvents.Event event = new UsageEvents.Event();
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event);
+            if (event.getEventType() == UsageEvents.Event.MOVE_TO_FOREGROUND) {
+                frontPackage = event.getPackageName();
+                lastEvent = event.getTimeStamp();
+            }
+        }
+        if (lastEvent == 0) lastEvent = now;
     }
 
-    private boolean isHomeInFront() {
+    /** Paquete del inicio del teléfono, o null si el inicio es Cajón. */
+    private String homePackage() {
         Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
         ResolveInfo info = getPackageManager().resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY);
-        if (info == null || info.activityInfo == null) return false;
+        if (info == null || info.activityInfo == null) return null;
         String home = info.activityInfo.packageName;
-        if (home.equals(getPackageName())) return false; // Cajón ya es el inicio
-        for (AccessibilityWindowInfo window : getWindows()) {
-            if (!window.isFocused()) continue;
-            // Panel de notificaciones o pantalla de bloqueo por encima del inicio.
-            if (window.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) return false;
-            AccessibilityNodeInfo root = window.getRoot();
-            if (root != null && root.getPackageName() != null) return home.contentEquals(root.getPackageName());
-        }
-        return home.equals(lastPackage);
+        return home.equals(getPackageName()) ? null : home;
     }
 
     // ---- Franja ----
@@ -118,7 +190,7 @@ public final class SwipeService extends AccessibilityService {
         params = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 Style.dp(this, Prefs.readSwipeZone(this)) + hiddenGestureInset(),
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.BOTTOM;
@@ -127,12 +199,12 @@ public final class SwipeService extends AccessibilityService {
             windows.addView(strip, params);
             shown = true;
         } catch (RuntimeException e) {
-            return; // el servicio se está cerrando
+            return; // quitaron el permiso de mostrarse sobre otras apps
         }
         strip.setBackgroundColor(highlightNext ? 0x808C95A3 : 0);
         if (highlightNext) {
             highlightNext = false;
-            handler.postDelayed(() -> strip.setBackgroundColor(0), 1400);
+            main.postDelayed(() -> strip.setBackgroundColor(0), 1600);
         }
     }
 
@@ -168,7 +240,7 @@ public final class SwipeService extends AccessibilityService {
         } catch (RuntimeException e) {
             // Se avisa abajo, igual que cuando el teléfono lo bloquea en silencio.
         }
-        handler.postDelayed(() -> {
+        main.postDelayed(() -> {
             if (LauncherActivity.lastShown < asked) {
                 Toast.makeText(this, "El teléfono bloqueó la apertura. Abre Cajón desde su icono y revisa "
                         + "Ajustes > Deslizar para abrir.", Toast.LENGTH_LONG).show();
@@ -176,24 +248,10 @@ public final class SwipeService extends AccessibilityService {
         }, 2500);
     }
 
-    /** Repite en el inicio un toque que cayó en la franja, para no tapar lo que haya debajo. */
-    private void passThrough(float x1, float y1, float x2, float y2, long duration) {
-        if (!shown) return;
+    /** Un toque suelto no es para el cajón: la franja se aparta un momento y deja usar lo que tapa. */
+    private void stepAside() {
         setTouchable(false);
-        Path path = new Path();
-        path.moveTo(Math.max(0, x1), Math.max(0, y1));
-        if (x1 != x2 || y1 != y2) path.lineTo(Math.max(0, x2), Math.max(0, y2));
-        GestureDescription gesture = new GestureDescription.Builder()
-                .addStroke(new GestureDescription.StrokeDescription(
-                        path, 0, Math.max(30, Math.min(1200, duration))))
-                .build();
-        handler.postDelayed(() -> {
-            boolean sent = dispatchGesture(gesture, new GestureResultCallback() {
-                @Override public void onCompleted(GestureDescription g) { setTouchable(true); }
-                @Override public void onCancelled(GestureDescription g) { setTouchable(true); }
-            }, handler);
-            if (!sent) setTouchable(true);
-        }, 40);
+        main.postDelayed(() -> setTouchable(true), 1500);
     }
 
     private void setTouchable(boolean touchable) {
@@ -208,8 +266,8 @@ public final class SwipeService extends AccessibilityService {
     }
 
     private final class Strip extends View {
-        private final int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
         private final int distance = Style.dp(getContext(), 22);
+        private final int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
         private float startX, startY;
         private boolean opened;
 
@@ -225,24 +283,20 @@ public final class SwipeService extends AccessibilityService {
                     startX = e.getRawX();
                     startY = e.getRawY();
                     opened = false;
-                    return true;
+                    break;
                 case MotionEvent.ACTION_MOVE:
                     if (!opened && -dy > distance && -dy > Math.abs(dx)) {
                         opened = true;
                         openDrawer();
                     }
-                    return true;
+                    break;
                 case MotionEvent.ACTION_UP:
-                    if (!opened) {
-                        long duration = e.getEventTime() - e.getDownTime();
-                        boolean still = Math.hypot(dx, dy) < slop;
-                        passThrough(startX, startY, still ? startX : e.getRawX(),
-                                still ? startY : e.getRawY(), duration);
-                    }
-                    return true;
+                    if (!opened && Math.hypot(dx, dy) < slop) stepAside();
+                    break;
                 default:
-                    return true;
+                    break;
             }
+            return true;
         }
     }
 }

@@ -50,7 +50,7 @@ final class SettingsPanels {
         Prefs p = prefs();
 
         sheet.section("Abrir");
-        sheet.row("Deslizar para abrir", SwipeService.isRunning()
+        sheet.row("Deslizar para abrir", prefs().swipeEnabled && SwipeService.hasPermissions(activity)
                 ? "Activo en tu pantalla de inicio" : "Toca para activarlo en tu pantalla de inicio",
                 null, null, v -> openSwipeSetup());
 
@@ -148,31 +148,39 @@ final class SettingsPanels {
 
     private void fillSwipeSetup(Sheet sheet) {
         Prefs p = prefs();
+        boolean overlay = Settings.canDrawOverlays(activity);
+        boolean usage = AppStore.hasUsageAccess(activity);
         sheet.note("Conservas tu pantalla de inicio, tus widgets y tus gestos. Cajón sale al deslizar hacia "
                 + "arriba desde la parte baja del inicio, un poco por encima del borde.");
-        if (SwipeService.isRunning()) {
-            sheet.section("Activo");
-            sheet.slider("Altura de la zona", Prefs.MIN_ZONE, Prefs.MAX_ZONE, p.swipeZone, v -> v + " dp",
-                    v -> p.swipeZone = v, () -> {
-                        p.save();
-                        SwipeService.zoneChanged();
-                    });
-            sheet.note("Al volver al inicio verás la zona marcada un momento.");
-        }
-        sheet.section("Pasos");
-        sheet.row("1. Activar el servicio",
-                "En Apps descargadas (o Servicios instalados) elige Cajón y enciéndelo.", null, null, v ->
-                        activity.open(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        sheet.toggle("Activar el gesto", overlay && usage ? null : "Faltan los permisos de abajo",
+                p.swipeEnabled, on -> {
+                    p.swipeEnabled = on;
+                    p.save();
+                    SwipeService.sync(activity);
+                });
+        sheet.slider("Altura de la zona", Prefs.MIN_ZONE, Prefs.MAX_ZONE, p.swipeZone, v -> v + " dp",
+                v -> p.swipeZone = v, () -> {
+                    p.save();
+                    SwipeService.zoneChanged();
+                });
+        sheet.note("Al volver al inicio verás la zona marcada un momento. Si tapa tus iconos de abajo, redúcela.");
+
+        sheet.section("Permisos");
+        sheet.row("1. Mostrar sobre otras apps", overlay ? "Listo" : "Toca, busca Cajón y permítelo",
+                null, null, v -> activity.open(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.fromParts("package", activity.getPackageName(), null))));
+        sheet.row("2. Acceso al uso", usage ? "Listo" : "Para saber cuándo estás en el inicio",
+                null, null, v -> requestUsageAccess());
         if (isXiaomi()) {
-            sheet.row("2. Permitir que se abra desde el inicio",
-                    "Permite abrir o mostrar ventanas mientras se ejecuta en segundo plano.",
+            sheet.row("3. Abrirse en segundo plano",
+                    "Permite abrir o mostrar ventanas mientras se ejecuta en segundo plano",
                     null, null, v -> openXiaomiPermissions());
+            sheet.row("4. Inicio automático", "Actívalo para que siga funcionando al reiniciar",
+                    null, null, v -> openOwnInfo());
         }
         sheet.row("¿Dice que es un ajuste restringido?",
                 "Intenta activarlo una vez. Luego entra aquí, toca los tres puntos y elige permitir ajustes "
                         + "restringidos.", null, null, v -> openOwnInfo());
-        sheet.note("Android lo llama servicio de accesibilidad. Cajón lo usa solo para saber si el inicio está al "
-                + "frente y detectar el deslizamiento. No lee ni guarda el contenido de tus apps.");
     }
 
     private static boolean isXiaomi() {

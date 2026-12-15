@@ -25,6 +25,7 @@ Es opcional: tuerca > **Launcher predeterminado**. En Xiaomi, Redmi y POCO el si
 |---|---|
 | `LauncherActivity` | Pantalla principal: une la cuadrícula, la barra y los paneles |
 | `SwipeService` | Detecta el deslizamiento hacia arriba sobre el inicio del teléfono |
+| `StartReceiver` | Reactiva el gesto al reiniciar el teléfono |
 | `DrawerFrame` | Cierra el cajón al deslizar hacia abajo |
 | `AppGrid`, `AppCell` | Cuadrícula vertical u horizontal y cada icono |
 | `SearchBar`, `Search` | Barra de búsqueda y orden de los resultados |

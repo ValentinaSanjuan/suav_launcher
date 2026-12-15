@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">Cajón</string>
     <string name="swipe_label">Cajón: deslizar para abrir</string>
-    <string name="swipe_description">Abre Cajón al deslizar hacia arriba en la parte baja de la pantalla de inicio. Solo comprueba si la pantalla de inicio está al frente; no lee ni guarda el contenido de tus apps.</string>
+    <string name="swipe_description">Desliza hacia arriba en la parte baja del inicio.</string>
     <color name="icon_background">#0E0F11</color>
 
     <style name="Launcher" parent="@android:style/Theme.Material.NoActionBar">

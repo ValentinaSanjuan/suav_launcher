@@ -11,7 +11,7 @@ import java.util.Map;
 final class Prefs {
     static final int MIN_COLUMNS = 3, MAX_COLUMNS = 7;
     static final int MIN_ROWS = 4, MAX_ROWS = 9;
-    static final int MIN_ZONE = 24, MAX_ZONE = 160, DEFAULT_ZONE = 56;
+    static final int MIN_ZONE = 12, MAX_ZONE = 120, DEFAULT_ZONE = 32;
     static final int MIN_ICON = 36, MAX_ICON = 64;
 
     private final SharedPreferences main;
@@ -27,6 +27,7 @@ final class Prefs {
     boolean searchBar;
     boolean barBottom;
     int swipeZone;          // altura en dp de la franja que abre el cajón desde el inicio
+    boolean swipeEnabled;   // abrir deslizando, si están los permisos
     boolean swipeIntroSeen; // ya se mostró cómo activar el gesto
     boolean systemUsage;    // tener en cuenta apps abiertas fuera del launcher
     List<Categories.Category> categories;
@@ -45,6 +46,7 @@ final class Prefs {
         barBottom = main.getBoolean("barBottom", true);
         systemUsage = main.getBoolean("systemUsage", false);
         swipeZone = readSwipeZone(context);
+        swipeEnabled = readSwipeEnabled(context);
         swipeIntroSeen = main.getBoolean("swipeIntroSeen", false);
         categories = Categories.fromJson(main.getString("categories", null));
     }
@@ -52,6 +54,10 @@ final class Prefs {
     static int readSwipeZone(Context context) {
         return clamp(context.getSharedPreferences("ajustes", Context.MODE_PRIVATE)
                 .getInt("swipeZone", DEFAULT_ZONE), MIN_ZONE, MAX_ZONE);
+    }
+
+    static boolean readSwipeEnabled(Context context) {
+        return context.getSharedPreferences("ajustes", Context.MODE_PRIVATE).getBoolean("swipeEnabled", true);
     }
 
     void save() {
@@ -67,6 +73,7 @@ final class Prefs {
                 .putBoolean("barBottom", barBottom)
                 .putBoolean("systemUsage", systemUsage)
                 .putInt("swipeZone", swipeZone)
+                .putBoolean("swipeEnabled", swipeEnabled)
                 .putBoolean("swipeIntroSeen", swipeIntroSeen)
                 .putString("categories", Categories.toJson(categories))
                 .apply();

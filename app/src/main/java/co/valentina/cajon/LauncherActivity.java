@@ -78,7 +78,7 @@ public final class LauncherActivity extends Activity implements AppStore.Listene
         setContentView(root);
         buildLayout();
         store.load();
-        if (!isDefaultLauncher() && !SwipeService.isRunning() && !prefs.swipeIntroSeen) {
+        if (!isDefaultLauncher() && !SwipeService.hasPermissions(this) && !prefs.swipeIntroSeen) {
             prefs.swipeIntroSeen = true;
             prefs.save();
             root.post(panels::openSwipeSetup);
@@ -105,6 +105,7 @@ public final class LauncherActivity extends Activity implements AppStore.Listene
     @Override protected void onResume() {
         super.onResume();
         isHome = isDefaultLauncher();
+        SwipeService.sync(this);
         refreshSuggestions();
         store.refreshUsage(prefs.systemUsage);
         // Al volver de los ajustes del teléfono puede haber cambiado un permiso.
