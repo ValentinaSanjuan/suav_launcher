@@ -3,6 +3,7 @@ package co.valentina.cajon;
 import android.app.AlertDialog;
 import android.app.role.RoleManager;
 import android.content.Intent;
+import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
 import android.text.InputType;
@@ -48,6 +49,11 @@ final class SettingsPanels {
     private void fillSettings(Sheet sheet) {
         Prefs p = prefs();
 
+        sheet.section("Abrir");
+        sheet.row("Deslizar para abrir", SwipeService.isRunning()
+                ? "Activo en tu pantalla de inicio" : "Toca para activarlo en tu pantalla de inicio",
+                null, null, v -> openSwipeSetup());
+
         sheet.section("Fondo");
         sheet.tones(p.tone, i -> {
             p.tone = i;
@@ -85,6 +91,15 @@ final class SettingsPanels {
             activity.relayoutGrid();
         });
 
+        sheet.toggle("Barra de búsqueda", null, p.searchBar, on -> {
+            p.searchBar = on;
+            rebuild(sheet);
+        });
+        sheet.row("Actualizar iconos", "Si cambiaste el tema del teléfono", null, null, v -> {
+            activity.store().load();
+            activity.toast("Actualizando iconos");
+        });
+
         sheet.section("Categorías");
         sheet.segmented("Barra", new String[]{"Arriba", "Abajo"}, p.barBottom ? 1 : 0, i -> {
             p.barBottom = i == 1;
@@ -106,12 +121,76 @@ final class SettingsPanels {
                 });
 
         sheet.section("Teléfono");
-        boolean isDefault = activity.isDefaultLauncher();
-        sheet.row("Launcher predeterminado",
-                isDefault ? "Cajón es tu pantalla de inicio" : "Usar Cajón como pantalla de inicio",
-                null, null, v -> requestDefault(isDefault));
+        boolean home = activity.isHomeEnabled();
+        String homeDetail = "Reemplaza el inicio de tu teléfono."
+                + (isXiaomi() ? " HyperOS cambia los gestos por botones mientras esté activo." : "");
+        if (home) {
+            homeDetail = activity.isDefaultLauncher() ? "Cajón es tu pantalla de inicio"
+                    : "Falta elegir Cajón en las apps predeterminadas. Apaga y enciende esta opción.";
+        }
+        sheet.toggle("Launcher predeterminado", homeDetail, home, on -> {
+            activity.setHomeEnabled(on);
+            // Android tarda un momento en registrar el cambio.
+            sheet.postDelayed(() -> {
+                if (on) requestDefault();
+                sheet.render();
+            }, 700);
+        });
         sheet.row("Cambiar fondo de pantalla", "Se ve a través de la transparencia", null, null, v ->
                 activity.open(Intent.createChooser(new Intent(Intent.ACTION_SET_WALLPAPER), null)));
+    }
+
+    // ---- Deslizar para abrir ----
+
+    void openSwipeSetup() {
+        show("Deslizar para abrir", 0.85f, this::fillSwipeSetup);
+    }
+
+    private void fillSwipeSetup(Sheet sheet) {
+        Prefs p = prefs();
+        sheet.note("Conservas tu pantalla de inicio, tus widgets y tus gestos. Cajón sale al deslizar hacia "
+                + "arriba desde la parte baja del inicio, un poco por encima del borde.");
+        if (SwipeService.isRunning()) {
+            sheet.section("Activo");
+            sheet.slider("Altura de la zona", Prefs.MIN_ZONE, Prefs.MAX_ZONE, p.swipeZone, v -> v + " dp",
+                    v -> p.swipeZone = v, () -> {
+                        p.save();
+                        SwipeService.zoneChanged();
+                    });
+            sheet.note("Al volver al inicio verás la zona marcada un momento.");
+        }
+        sheet.section("Pasos");
+        sheet.row("1. Activar el servicio",
+                "En Apps descargadas (o Servicios instalados) elige Cajón y enciéndelo.", null, null, v ->
+                        activity.open(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        if (isXiaomi()) {
+            sheet.row("2. Permitir que se abra desde el inicio",
+                    "Permite abrir o mostrar ventanas mientras se ejecuta en segundo plano.",
+                    null, null, v -> openXiaomiPermissions());
+        }
+        sheet.row("¿Dice que es un ajuste restringido?",
+                "Intenta activarlo una vez. Luego entra aquí, toca los tres puntos y elige permitir ajustes "
+                        + "restringidos.", null, null, v -> openOwnInfo());
+        sheet.note("Android lo llama servicio de accesibilidad. Cajón lo usa solo para saber si el inicio está al "
+                + "frente y detectar el deslizamiento. No lee ni guarda el contenido de tus apps.");
+    }
+
+    private static boolean isXiaomi() {
+        return "xiaomi".equalsIgnoreCase(Build.MANUFACTURER);
+    }
+
+    private void openXiaomiPermissions() {
+        try {
+            activity.startActivity(new Intent("miui.intent.action.APP_PERM_EDITOR")
+                    .putExtra("extra_pkgname", activity.getPackageName()));
+        } catch (RuntimeException e) {
+            openOwnInfo();
+        }
+    }
+
+    private void openOwnInfo() {
+        activity.open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", activity.getPackageName(), null)));
     }
 
     private void rebuild(Sheet sheet) {
@@ -126,8 +205,8 @@ final class SettingsPanels {
     }
 
     @SuppressWarnings("deprecation")
-    private void requestDefault(boolean isDefault) {
-        if (!isDefault && Build.VERSION.SDK_INT >= 29) {
+    private void requestDefault() {
+        if (Build.VERSION.SDK_INT >= 29) {
             RoleManager roles = activity.getSystemService(RoleManager.class);
             if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_HOME)) {
                 try {
@@ -262,8 +341,8 @@ final class SettingsPanels {
 
     private AlertDialog.Builder dialog(String title) {
         return new AlertDialog.Builder(activity, activity.style().dark
-                ? android.R.style.Theme_Material_Dialog_Alert
-                : android.R.style.Theme_Material_Light_Dialog_Alert).setTitle(title);
+                ? R.style.DialogDark
+                : R.style.DialogLight).setTitle(title);
     }
 
     private void confirm(String title, String message, String action, Runnable onYes) {

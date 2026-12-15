@@ -11,16 +11,23 @@ Launcher para Android 8.0 o superior, tipo cajón de aplicaciones. Está hecho e
 
 Cada cambio que subas genera una versión nueva que se instala encima de la anterior.
 
-## Ponerlo como predeterminado
+## Abrirlo deslizando
 
-Abre Cajón, toca la tuerca y entra en **Launcher predeterminado**. También puedes hacerlo desde los ajustes del teléfono, en Apps predeterminadas > App de inicio.
+Cajón funciona encima de la pantalla de inicio del teléfono, sin reemplazarla. Abre Cajón, toca la tuerca y entra en **Deslizar para abrir**: ahí están los permisos que hacen falta.
+
+## Usarlo como pantalla de inicio
+
+Es opcional: tuerca > **Launcher predeterminado**. En Xiaomi, Redmi y POCO el sistema cambia los gestos por botones mientras el inicio sea de otra app.
 
 ## Dónde está cada cosa
 
 | Archivo (`app/src/main/java/co/valentina/cajon`) | Qué hace |
 |---|---|
 | `LauncherActivity` | Pantalla principal: une la cuadrícula, la barra y los paneles |
+| `SwipeService` | Detecta el deslizamiento hacia arriba sobre el inicio del teléfono |
+| `DrawerFrame` | Cierra el cajón al deslizar hacia abajo |
 | `AppGrid`, `AppCell` | Cuadrícula vertical u horizontal y cada icono |
+| `SearchBar`, `Search` | Barra de búsqueda y orden de los resultados |
 | `CategoryBar` | Barra de categorías con la tuerca |
 | `SettingsPanels`, `Sheet` | Ajustes, editor de categorías y menú de cada app |
 | `Suggestions` | Elige las apps sugeridas |

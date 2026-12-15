@@ -1,6 +1,5 @@
 package co.valentina.cajon;
 
-import android.app.ActivityManager;
 import android.app.AppOpsManager;
 import android.app.usage.UsageStats;
 import android.app.usage.UsageStatsManager;
@@ -134,15 +133,14 @@ final class AppStore {
     }
 
     private void loadIcons(int run, List<AppEntry> list, Map<AppEntry, LauncherActivityInfo> source) {
-        ActivityManager am = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
-        int density = am.getLauncherLargeIconDensity();
         int size = Style.dp(context, Prefs.MAX_ICON);
         int done = 0;
         for (AppEntry entry : list) {
             if (run != generation) return;
             try {
-                // El icono tal como lo entrega el sistema, con la forma que usa el teléfono.
-                Drawable icon = source.get(entry).getBadgedIcon(density);
+                // Con densidad 0 el sistema entrega su propio icono, con el tema aplicado. Si se pide
+                // una densidad concreta, HyperOS y MIUI devuelven el original de la app.
+                Drawable icon = source.get(entry).getBadgedIcon(0);
                 Bitmap bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
                 icon.setBounds(0, 0, size, size);
                 icon.draw(new Canvas(bitmap));

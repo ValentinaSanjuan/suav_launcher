@@ -11,6 +11,7 @@ import java.util.Map;
 final class Prefs {
     static final int MIN_COLUMNS = 3, MAX_COLUMNS = 7;
     static final int MIN_ROWS = 4, MAX_ROWS = 9;
+    static final int MIN_ZONE = 24, MAX_ZONE = 160, DEFAULT_ZONE = 56;
     static final int MIN_ICON = 36, MAX_ICON = 64;
 
     private final SharedPreferences main;
@@ -23,7 +24,10 @@ final class Prefs {
     int rows;               // apps por columna en horizontal
     int iconDp;
     boolean labels;
+    boolean searchBar;
     boolean barBottom;
+    int swipeZone;          // altura en dp de la franja que abre el cajón desde el inicio
+    boolean swipeIntroSeen; // ya se mostró cómo activar el gesto
     boolean systemUsage;    // tener en cuenta apps abiertas fuera del launcher
     List<Categories.Category> categories;
 
@@ -37,9 +41,17 @@ final class Prefs {
         rows = clamp(main.getInt("rows", 6), MIN_ROWS, MAX_ROWS);
         iconDp = clamp(main.getInt("icon", 54), MIN_ICON, MAX_ICON);
         labels = main.getBoolean("labels", true);
+        searchBar = main.getBoolean("searchBar", true);
         barBottom = main.getBoolean("barBottom", true);
         systemUsage = main.getBoolean("systemUsage", false);
+        swipeZone = readSwipeZone(context);
+        swipeIntroSeen = main.getBoolean("swipeIntroSeen", false);
         categories = Categories.fromJson(main.getString("categories", null));
+    }
+
+    static int readSwipeZone(Context context) {
+        return clamp(context.getSharedPreferences("ajustes", Context.MODE_PRIVATE)
+                .getInt("swipeZone", DEFAULT_ZONE), MIN_ZONE, MAX_ZONE);
     }
 
     void save() {
@@ -51,8 +63,11 @@ final class Prefs {
                 .putInt("rows", rows)
                 .putInt("icon", iconDp)
                 .putBoolean("labels", labels)
+                .putBoolean("searchBar", searchBar)
                 .putBoolean("barBottom", barBottom)
                 .putBoolean("systemUsage", systemUsage)
+                .putInt("swipeZone", swipeZone)
+                .putBoolean("swipeIntroSeen", swipeIntroSeen)
                 .putString("categories", Categories.toJson(categories))
                 .apply();
     }

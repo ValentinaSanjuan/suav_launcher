@@ -2,6 +2,7 @@ package co.valentina.cajon;
 
 import android.app.Activity;
 import android.app.ActivityOptions;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.LauncherApps;
 import android.content.pm.PackageManager;
@@ -12,6 +13,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
@@ -29,6 +31,10 @@ import java.util.List;
 
 /** Pantalla de inicio: la cuadrícula de apps, la barra de categorías y los paneles. */
 public final class LauncherActivity extends Activity implements AppStore.Listener, Sheet.Host {
+    static final String ACTION_OPEN = "co.valentina.cajon.ABRIR";
+    /** Momento en que el cajón se mostró por última vez; lo consulta SwipeService. */
+    static volatile long lastShown;
+
     private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
     private static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
 
@@ -37,14 +43,18 @@ public final class LauncherActivity extends Activity implements AppStore.Listene
     private AppStore store;
     private SettingsPanels panels;
 
-    private FrameLayout root;
+    private DrawerFrame root;
     private ViewGroup scroller;
     private AppGrid grid;
     private CategoryBar bar;
+    private SearchBar search;
 
     private final Deque<Sheet> sheets = new ArrayDeque<>();
+    private String query = "";
     private String categoryId;                       // null = Todas
     private List<String> visibleCategories = new ArrayList<>();
+    private boolean isHome;                          // Cajón es la pantalla de inicio
+    private boolean launchedApp;
     private int insetTop, insetBottom, insetLeft, insetRight;
 
     @Override protected void onCreate(Bundle state) {
@@ -54,7 +64,7 @@ public final class LauncherActivity extends Activity implements AppStore.Listene
         store = new AppStore(this, this);
         panels = new SettingsPanels(this);
 
-        root = new FrameLayout(this);
+        root = new DrawerFrame(this, this::canSwipeClosed, () -> hideDrawer(false));
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             insetTop = insets.getSystemWindowInsetTop();
             insetBottom = insets.getSystemWindowInsetBottom();
@@ -63,13 +73,38 @@ public final class LauncherActivity extends Activity implements AppStore.Listene
             positionViews();
             return insets;
         });
+        // El foco empieza aquí para que el teclado no salga solo.
+        root.setFocusableInTouchMode(true);
         setContentView(root);
         buildLayout();
         store.load();
+        if (!isDefaultLauncher() && !SwipeService.isRunning() && !prefs.swipeIntroSeen) {
+            prefs.swipeIntroSeen = true;
+            prefs.save();
+            root.post(panels::openSwipeSetup);
+        }
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        lastShown = SystemClock.uptimeMillis();
+        root.reset();
+    }
+
+    @Override protected void onStop() {
+        super.onStop();
+        // Tras abrir una app el cajón se aparta, para que "atrás" lleve al inicio del teléfono.
+        if (launchedApp && !isHome) {
+            moveTaskToBack(true);
+            resetPosition();
+        }
+        launchedApp = false;
+        search.reset();
     }
 
     @Override protected void onResume() {
         super.onResume();
+        isHome = isDefaultLauncher();
         refreshSuggestions();
         store.refreshUsage(prefs.systemUsage);
         // Al volver de los ajustes del teléfono puede haber cambiado un permiso.
@@ -78,10 +113,35 @@ public final class LauncherActivity extends Activity implements AppStore.Listene
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        // Botón de inicio: vuelve al punto de partida.
+        // Botón de inicio o deslizamiento: vuelve al punto de partida.
+        lastShown = SystemClock.uptimeMillis();
         while (!sheets.isEmpty()) sheets.peek().close();
+        if (isHome) {
+            selectCategory(0);
+            scrollToStart();
+        } else {
+            root.reset();
+            resetPosition();
+        }
+    }
+
+    private void resetPosition() {
         selectCategory(0);
-        scrollToStart();
+        grid.animate().cancel();
+        grid.setAlpha(1f);
+        scroller.scrollTo(0, 0);
+    }
+
+    private boolean canSwipeClosed() {
+        return !isHome && sheets.isEmpty() && (prefs.horizontal || scroller.getScrollY() == 0);
+    }
+
+    /** Aparta el cajón y deja ver la pantalla de inicio del teléfono. */
+    @SuppressWarnings("deprecation")
+    private void hideDrawer(boolean animate) {
+        search.reset();
+        moveTaskToBack(true);
+        overridePendingTransition(0, animate ? R.anim.drawer_out : 0);
     }
 
     @Override protected void onDestroy() {
@@ -91,8 +151,9 @@ public final class LauncherActivity extends Activity implements AppStore.Listene
 
     @Override public void onBackPressed() {
         if (!sheets.isEmpty()) sheets.peek().close();
+        else if (!query.isEmpty()) search.reset();
         else if (categoryId != null) selectCategory(0);
-        else if (!isDefaultLauncher()) moveTaskToBack(true);
+        else if (!isHome) hideDrawer(true);
         else scrollToStart();
     }
 
@@ -102,6 +163,8 @@ public final class LauncherActivity extends Activity implements AppStore.Listene
     void buildLayout() {
         if (scroller != null) root.removeView(scroller);
         if (bar != null) root.removeView(bar);
+        if (search != null) root.removeView(search);
+        query = "";
 
         grid = new AppGrid(this, prefs, this::createCell);
         if (prefs.horizontal) {
@@ -127,6 +190,13 @@ public final class LauncherActivity extends Activity implements AppStore.Listene
         bar = new CategoryBar(this, this::selectCategory, this::openSettings);
         root.addView(bar, 1, new FrameLayout.LayoutParams(WRAP, style.dp(CategoryBar.HEIGHT)));
 
+        search = new SearchBar(this, this::onQuery, this::launchFirstResult);
+        search.setVisibility(prefs.searchBar ? View.VISIBLE : View.GONE);
+        root.addView(search, 2, new FrameLayout.LayoutParams(MATCH, style.dp(SearchBar.HEIGHT)));
+        scroller.setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
+            if (x > 0 || y > 0) search.hideKeyboard();
+        });
+
         positionViews();
         refreshAll();
         applyStyle();
@@ -135,13 +205,19 @@ public final class LauncherActivity extends Activity implements AppStore.Listene
     private void positionViews() {
         int barHeight = style.dp(CategoryBar.HEIGHT);
         int margin = style.dp(12);
+        int searchSpace = prefs.searchBar ? style.dp(SearchBar.HEIGHT + 8) : 0;
+
+        FrameLayout.LayoutParams q = (FrameLayout.LayoutParams) search.getLayoutParams();
+        q.gravity = Gravity.TOP;
+        q.setMargins(insetLeft + style.dp(16), insetTop + style.dp(8), insetRight + style.dp(16), 0);
+        search.setLayoutParams(q);
 
         FrameLayout.LayoutParams b = (FrameLayout.LayoutParams) bar.getLayoutParams();
         b.gravity = Gravity.CENTER_HORIZONTAL | (prefs.barBottom ? Gravity.BOTTOM : Gravity.TOP);
-        b.setMargins(insetLeft + margin, insetTop + style.dp(8), insetRight + margin, insetBottom + margin);
+        b.setMargins(insetLeft + margin, insetTop + style.dp(8) + searchSpace, insetRight + margin, insetBottom + margin);
         bar.setLayoutParams(b);
 
-        int top = insetTop + (prefs.barBottom ? style.dp(4) : barHeight + margin + style.dp(4));
+        int top = insetTop + searchSpace + (prefs.barBottom ? style.dp(8) : barHeight + margin + style.dp(4));
         int bottom = insetBottom + margin + (prefs.barBottom ? barHeight + margin : 0);
         FrameLayout.LayoutParams s = (FrameLayout.LayoutParams) scroller.getLayoutParams();
         // En vertical las apps pasan por debajo de la barra flotante; en horizontal quedan encima de ella.
@@ -156,6 +232,7 @@ public final class LauncherActivity extends Activity implements AppStore.Listene
         root.setBackground(new ColorDrawable(style.background()));
         grid.applyStyle(style);
         bar.applyStyle(style);
+        search.applyStyle(style);
 
         Window window = getWindow();
         window.setStatusBarColor(Color.TRANSPARENT);
@@ -219,11 +296,33 @@ public final class LauncherActivity extends Activity implements AppStore.Listene
     }
 
     private void refreshSuggestions() {
+        if (!query.isEmpty()) return; // los resultados van sin la fila de sugeridas
         grid.setSuggested(Suggestions.pick(prefs.span(), store.apps,
                 prefs.openedTimes(), store.usage, store.fallback));
     }
 
+    private void onQuery(String text) {
+        if (text.equals(query)) return;
+        query = text;
+        if (query.isEmpty()) {
+            grid.endResults();
+            refreshSuggestions();
+        }
+        refreshApps();
+        scroller.scrollTo(0, 0);
+    }
+
+    private void launchFirstResult() {
+        AppEntry first = query.isEmpty() ? null : grid.first();
+        if (first != null) launch(first, search);
+        else search.hideKeyboard();
+    }
+
     private void refreshApps() {
+        if (!query.isEmpty()) {
+            grid.setResults(Search.find(store.apps, query));
+            return;
+        }
         Categories.Category selected = null;
         for (Categories.Category c : prefs.categories) if (c.id.equals(categoryId)) selected = c;
         List<AppEntry> list = new ArrayList<>();
@@ -232,6 +331,7 @@ public final class LauncherActivity extends Activity implements AppStore.Listene
     }
 
     private void selectCategory(int index) {
+        search.reset();
         String id = visibleCategories.get(index);
         if (id == null ? categoryId == null : id.equals(categoryId)) return;
         categoryId = id;
@@ -276,6 +376,7 @@ public final class LauncherActivity extends Activity implements AppStore.Listene
                 source, 0, 0, source.getWidth(), source.getHeight()).toBundle();
         try {
             launcherApps().startMainActivity(entry.component, entry.user, bounds, options);
+            launchedApp = true;
             prefs.markOpened(entry.key); // las sugeridas se reordenan al volver
         } catch (RuntimeException e) {
             toast("No se pudo abrir " + entry.label);
@@ -313,6 +414,22 @@ public final class LauncherActivity extends Activity implements AppStore.Listene
                 && getPackageName().equals(info.activityInfo.packageName);
     }
 
+    /** Enciende o apaga la posibilidad de que Cajón sea la pantalla de inicio. */
+    void setHomeEnabled(boolean enabled) {
+        getPackageManager().setComponentEnabledSetting(homeAlias(), enabled
+                ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                : PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
+    }
+
+    boolean isHomeEnabled() {
+        return getPackageManager().getComponentEnabledSetting(homeAlias())
+                == PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
+    }
+
+    private ComponentName homeAlias() {
+        return new ComponentName(getPackageName(), "co.valentina.cajon.Inicio");
+    }
+
     private void openSettings() {
         panels.openSettings();
     }
@@ -328,6 +445,7 @@ public final class LauncherActivity extends Activity implements AppStore.Listene
     // ---- Paneles ----
 
     void show(Sheet sheet) {
+        search.hideKeyboard();
         sheets.push(sheet);
         root.addView(sheet, new FrameLayout.LayoutParams(MATCH, MATCH));
         sheet.open();

@@ -26,6 +26,9 @@ final class AppGrid extends ViewGroup {
     private final int side;     // margen lateral
     private final int gap;      // espacio alrededor de la línea
     private final int labelHeight;
+    private final Paint message = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private boolean searching;
+    private int resultColumns = 1;
     private int cellW, cellH;
 
     AppGrid(Context context, Prefs prefs, CellFactory factory) {
@@ -38,13 +41,36 @@ final class AppGrid extends ViewGroup {
         text.setTextSize(Style.sp(context, 12));
         labelHeight = Math.round(text.descent() - text.ascent()) + Style.dp(context, 7);
         line.setStrokeWidth(1);
+        message.setTextSize(Style.sp(context, 14));
+        message.setTextAlign(Paint.Align.CENTER);
     }
 
     void applyStyle(Style style) {
         line.setColor(style.ink(0.2f));
+        message.setColor(style.ink(0.7f));
         for (AppCell c : suggested) c.applyStyle(style);
         for (AppCell c : apps) c.applyStyle(style);
         invalidate();
+    }
+
+    /** Muestra los resultados de una búsqueda: sin la fila de sugeridas ni la línea. */
+    void setResults(List<AppEntry> entries) {
+        searching = true;
+        setSuggested(new ArrayList<>());
+        setApps(entries);
+        requestLayout();
+        invalidate();
+    }
+
+    void endResults() {
+        if (!searching) return;
+        searching = false;
+        requestLayout();
+        invalidate();
+    }
+
+    AppEntry first() {
+        return apps.isEmpty() ? null : apps.get(0).entry;
     }
 
     void setSuggested(List<AppEntry> entries) {
@@ -88,7 +114,12 @@ final class AppGrid extends ViewGroup {
 
     /** Espacio que ocupa la línea separadora entre sugeridas y el resto. */
     private int divider() {
-        return gap * 2 + 1;
+        return suggested.isEmpty() ? 0 : gap * 2 + 1;
+    }
+
+    /** Líneas que ocupan las sugeridas. */
+    private int head() {
+        return suggested.isEmpty() ? 0 : 1;
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
@@ -103,13 +134,18 @@ final class AppGrid extends ViewGroup {
             icon = Math.max(icon, Style.dp(getContext(), 20));
             cellW = Math.max(icon + Style.dp(getContext(), 26),
                     prefs.labels ? Style.dp(getContext(), 84) : 0);
-            width = side * 2 + cellW * (1 + lines()) + divider();
+            width = side * 2 + cellW * (head() + lines()) + divider();
+            if (searching) {
+                // Los resultados se llenan de izquierda a derecha para que el teclado no los tape.
+                width = ((View) getParent()).getWidth();
+                resultColumns = Math.max(1, (width - side * 2) / cellW);
+            }
         } else {
             width = MeasureSpec.getSize(widthSpec);
             cellW = Math.max(1, (width - side * 2) / span());
             icon = Math.min(wanted, cellW - Style.dp(getContext(), 8));
             cellH = icon + label + Style.dp(getContext(), 22);
-            height = getPaddingTop() + getPaddingBottom() + cellH * (1 + lines()) + divider();
+            height = getPaddingTop() + getPaddingBottom() + cellH * (head() + lines()) + divider();
         }
         int w = MeasureSpec.makeMeasureSpec(cellW, MeasureSpec.EXACTLY);
         int h = MeasureSpec.makeMeasureSpec(cellH, MeasureSpec.EXACTLY);
@@ -124,7 +160,8 @@ final class AppGrid extends ViewGroup {
     @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
         for (int i = 0; i < suggested.size(); i++) place(suggested.get(i), 0, i, 0);
         for (int i = 0; i < apps.size(); i++) {
-            place(apps.get(i), 1 + i / span(), i % span(), divider());
+            if (searching && prefs.horizontal) place(apps.get(i), i % resultColumns, i / resultColumns, 0);
+            else place(apps.get(i), head() + i / span(), i % span(), divider());
         }
     }
 
@@ -152,6 +189,10 @@ final class AppGrid extends ViewGroup {
                 float y = getPaddingTop() + cellH + gap + 0.5f;
                 canvas.drawLine(inset, y, getWidth() - inset, y, line);
             }
+        }
+        if (searching && apps.isEmpty()) {
+            canvas.drawText("No hay apps con ese nombre", getWidth() / 2f,
+                    getPaddingTop() + Style.dp(getContext(), 40), message);
         }
         super.dispatchDraw(canvas);
     }
