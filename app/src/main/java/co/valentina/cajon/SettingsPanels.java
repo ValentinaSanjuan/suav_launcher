@@ -66,6 +66,28 @@ final class SettingsPanels {
             activity.applyStyle();
         }, p::save);
 
+        sheet.section("Barras de cristal");
+        sheet.slider("Transparencia del cristal", 0, Prefs.MAX_GLASS, p.glass, v -> v + " %", v -> {
+            p.glass = v;
+            activity.applyStyle();
+        }, p::save);
+        sheet.toggle("Barra de búsqueda", null, p.searchBar, on -> {
+            p.searchBar = on;
+            rebuild(sheet);
+        });
+        if (p.searchBar) {
+            sheet.slider("Alto de la búsqueda", Prefs.MIN_SEARCH_HEIGHT, Prefs.MAX_SEARCH_HEIGHT,
+                    p.searchHeight, v -> v + " dp", v -> {
+                        p.searchHeight = v;
+                        activity.positionViews();
+                    }, p::save);
+            sheet.slider("Ancho de la búsqueda", Prefs.MIN_SEARCH_WIDTH, Prefs.MAX_SEARCH_WIDTH,
+                    p.searchWidth, v -> v + " %", v -> {
+                        p.searchWidth = v;
+                        activity.positionViews();
+                    }, p::save);
+        }
+
         sheet.section("Aplicaciones");
         sheet.segmented("Desplazamiento", new String[]{"Vertical", "Horizontal"}, p.horizontal ? 1 : 0, i -> {
             p.horizontal = i == 1;
@@ -91,10 +113,6 @@ final class SettingsPanels {
             activity.relayoutGrid();
         });
 
-        sheet.toggle("Barra de búsqueda", null, p.searchBar, on -> {
-            p.searchBar = on;
-            rebuild(sheet);
-        });
         sheet.row("Actualizar iconos", "Si cambiaste el tema del teléfono", null, null, v -> {
             activity.store().load();
             activity.toast("Actualizando iconos");
@@ -152,7 +170,7 @@ final class SettingsPanels {
         boolean usage = AppStore.hasUsageAccess(activity);
         sheet.note("Conservas tu pantalla de inicio, tus widgets y tus gestos. Cajón sale al deslizar hacia "
                 + "arriba desde la parte baja del inicio, un poco por encima del borde.");
-        sheet.toggle("Activar el gesto", overlay && usage ? null : "Faltan los permisos de abajo",
+        sheet.toggle("Activar el gesto", overlay && usage ? null : "Faltan permisos de los pasos de abajo",
                 p.swipeEnabled, on -> {
                     p.swipeEnabled = on;
                     p.save();
@@ -165,17 +183,37 @@ final class SettingsPanels {
                 });
         sheet.note("Al volver al inicio verás la zona marcada un momento. Si tapa tus iconos de abajo, redúcela.");
 
-        sheet.section("Permisos");
-        sheet.row("1. Mostrar sobre otras apps", overlay ? "Listo" : "Toca, busca Cajón y permítelo",
+        boolean ready = overlay && usage && p.swipeEnabled && !activity.isDefaultLauncher();
+        sheet.row("Probar ahora", ready ? "Te lleva al inicio y marca la zona donde deslizar"
+                : "Completa antes los pasos de abajo", null, null, v -> {
+                    if (!ready) {
+                        activity.toast("Aún falta algún paso");
+                        return;
+                    }
+                    SwipeService.zoneChanged();
+                    activity.goHome();
+                });
+
+        sheet.section("Pasos");
+        int step = 1;
+        sheet.row(step++ + ". Inicio del teléfono", activity.isDefaultLauncher()
+                ? "Ahora el inicio es Cajón. Toca y elige el de tu teléfono." : "Listo",
+                null, null, v -> activity.open(new Intent(Settings.ACTION_HOME_SETTINGS)));
+        if (isXiaomi()) {
+            sheet.row(step++ + ". Navegación por gestos",
+                    "En Ajustes > Pantalla de inicio > Navegación del sistema, elige Gestos",
+                    null, null, v -> activity.open(new Intent(Settings.ACTION_SETTINGS)));
+        }
+        sheet.row(step++ + ". Mostrar sobre otras apps", overlay ? "Listo" : "Toca, busca Cajón y permítelo",
                 null, null, v -> activity.open(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                         Uri.fromParts("package", activity.getPackageName(), null))));
-        sheet.row("2. Acceso al uso", usage ? "Listo" : "Para saber cuándo estás en el inicio",
+        sheet.row(step++ + ". Acceso al uso", usage ? "Listo" : "Para saber cuándo estás en el inicio",
                 null, null, v -> requestUsageAccess());
         if (isXiaomi()) {
-            sheet.row("3. Abrirse en segundo plano",
+            sheet.row(step++ + ". Abrirse en segundo plano",
                     "Permite abrir o mostrar ventanas mientras se ejecuta en segundo plano",
                     null, null, v -> openXiaomiPermissions());
-            sheet.row("4. Inicio automático", "Actívalo para que siga funcionando al reiniciar",
+            sheet.row(step + ". Inicio automático", "Actívalo para que siga funcionando al reiniciar",
                     null, null, v -> openOwnInfo());
         }
         sheet.row("¿Dice que es un ajuste restringido?",

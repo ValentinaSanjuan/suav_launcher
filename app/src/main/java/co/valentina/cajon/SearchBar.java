@@ -15,8 +15,6 @@ import java.util.function.Consumer;
 
 /** Barra para buscar apps por nombre. */
 final class SearchBar extends LinearLayout {
-    static final int HEIGHT = 46;
-
     private final ImageView icon;
     private final EditText input;
     private final ImageView clear;
@@ -71,13 +69,23 @@ final class SearchBar extends LinearLayout {
         });
     }
 
-    void applyStyle(Style style) {
-        setBackground(style.hairlineBox(Style.alpha(style.surface(), 0.92f), dp(HEIGHT / 2f)));
-        icon.setColorFilter(style.ink(0.7f));
+    /** El texto y los iconos acompañan el alto de la barra. */
+    void setHeightDp(int height) {
+        input.setTextSize(15 + (height - 46) * 0.12f);
+        float scale = 1 + (height - 46) * 0.012f;
+        icon.setScaleX(scale);
+        icon.setScaleY(scale);
+        clear.setScaleX(scale);
+        clear.setScaleY(scale);
+    }
+
+    void applyStyle(Style style, ContentFrame content) {
+        setBackground(new GlassDrawable(this, content, style));
+        icon.setColorFilter(style.ink(0.85f));
         clear.setColorFilter(style.ink(0.7f));
         clear.setBackground(style.ripple(0, 0));
         input.setTextColor(style.ink(1f));
-        input.setHintTextColor(style.ink(0.55f));
+        input.setHintTextColor(style.ink(0.68f));
     }
 
     /** Borra el texto y guarda el teclado. */

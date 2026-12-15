@@ -20,12 +20,14 @@ final class Style {
     final int tone;
     final boolean dark;
     final int transparency;
+    private final int glassTransparency;
 
     Style(Context context, Prefs prefs) {
         this.context = context;
         tone = TONES[prefs.tone];
         dark = isDark(tone);
         transparency = prefs.transparency;
+        glassTransparency = prefs.glass;
     }
 
     static boolean isDark(int color) {
@@ -53,6 +55,16 @@ final class Style {
         return Color.rgb(mix(Color.red(tone), Color.red(target), f),
                 mix(Color.green(tone), Color.green(target), f),
                 mix(Color.blue(tone), Color.blue(target), f));
+    }
+
+    /** Tinte del cristal: el tono elegido, un poco más claro, con la transparencia de las barras. */
+    int glass() {
+        float f = dark ? 0.16f : 0.45f;
+        int color = Color.rgb(mix(Color.red(tone), 255, f), mix(Color.green(tone), 255, f),
+                mix(Color.blue(tone), 255, f));
+        float opacity = (100 - glassTransparency) / 100f;
+        // Sin desenfoque (antes de Android 12) hace falta más tinte para que el texto se lea.
+        return alpha(color, ContentFrame.BLUR ? opacity : Math.max(0.78f, opacity));
     }
 
     /** Halo del tono detrás de los nombres: crece con la transparencia para que siempre se lean. */

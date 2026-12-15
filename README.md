@@ -28,6 +28,7 @@ Es opcional: tuerca > **Launcher predeterminado**. En Xiaomi, Redmi y POCO el si
 | `StartReceiver` | Reactiva el gesto al reiniciar el teléfono |
 | `DrawerFrame` | Cierra el cajón al deslizar hacia abajo |
 | `AppGrid`, `AppCell` | Cuadrícula vertical u horizontal y cada icono |
+| `ContentFrame`, `GlassDrawable` | Cristal de las barras: desenfoca la lista que pasa por debajo (Android 12 o superior) |
 | `SearchBar`, `Search` | Barra de búsqueda y orden de los resultados |
 | `CategoryBar` | Barra de categorías con la tuerca |
 | `SettingsPanels`, `Sheet` | Ajustes, editor de categorías y menú de cada app |

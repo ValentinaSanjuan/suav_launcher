@@ -44,6 +44,7 @@ public final class LauncherActivity extends Activity implements AppStore.Listene
     private SettingsPanels panels;
 
     private DrawerFrame root;
+    private ContentFrame content;
     private ViewGroup scroller;
     private AppGrid grid;
     private CategoryBar bar;
@@ -75,6 +76,9 @@ public final class LauncherActivity extends Activity implements AppStore.Listene
         });
         // El foco empieza aquí para que el teclado no salga solo.
         root.setFocusableInTouchMode(true);
+        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (r - l != or - ol) root.post(this::positionViews); // giro o cambio de tamaño
+        });
         setContentView(root);
         buildLayout();
         store.load();
@@ -162,7 +166,7 @@ public final class LauncherActivity extends Activity implements AppStore.Listene
 
     /** Crea la cuadrícula y la barra según la orientación y la posición elegidas. */
     void buildLayout() {
-        if (scroller != null) root.removeView(scroller);
+        if (content != null) root.removeView(content);
         if (bar != null) root.removeView(bar);
         if (search != null) root.removeView(search);
         query = "";
@@ -186,15 +190,21 @@ public final class LauncherActivity extends Activity implements AppStore.Listene
             scroller = v;
         }
         scroller.setFadingEdgeLength(style.dp(24));
-        root.addView(scroller, 0, new FrameLayout.LayoutParams(MATCH, MATCH));
+        scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        content = new ContentFrame(this);
+        content.addView(scroller, new FrameLayout.LayoutParams(MATCH, MATCH));
+        root.addView(content, 0, new FrameLayout.LayoutParams(MATCH, MATCH));
 
         bar = new CategoryBar(this, this::selectCategory, this::openSettings);
         root.addView(bar, 1, new FrameLayout.LayoutParams(WRAP, style.dp(CategoryBar.HEIGHT)));
 
         search = new SearchBar(this, this::onQuery, this::launchFirstResult);
         search.setVisibility(prefs.searchBar ? View.VISIBLE : View.GONE);
-        root.addView(search, 2, new FrameLayout.LayoutParams(MATCH, style.dp(SearchBar.HEIGHT)));
+        root.addView(search, 2, new FrameLayout.LayoutParams(MATCH, style.dp(prefs.searchHeight)));
+        content.setBars(bar, search);
+        grid.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> content.refreshGlass());
         scroller.setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
+            content.refreshGlass();
             if (x > 0 || y > 0) search.hideKeyboard();
         });
 
@@ -203,13 +213,19 @@ public final class LauncherActivity extends Activity implements AppStore.Listene
         applyStyle();
     }
 
-    private void positionViews() {
+    /** Coloca la lista, la búsqueda y las categorías según los ajustes. */
+    void positionViews() {
         int barHeight = style.dp(CategoryBar.HEIGHT);
         int margin = style.dp(12);
-        int searchSpace = prefs.searchBar ? style.dp(SearchBar.HEIGHT + 8) : 0;
+        int searchSpace = prefs.searchBar ? style.dp(prefs.searchHeight + 8) : 0;
 
         FrameLayout.LayoutParams q = (FrameLayout.LayoutParams) search.getLayoutParams();
-        q.gravity = Gravity.TOP;
+        int available = (root.getWidth() > 0 ? root.getWidth() : getResources().getDisplayMetrics().widthPixels)
+                - insetLeft - insetRight - style.dp(32);
+        q.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        q.height = style.dp(prefs.searchHeight);
+        q.width = prefs.searchWidth == 100 ? MATCH : available * prefs.searchWidth / 100;
+        search.setHeightDp(prefs.searchHeight);
         q.setMargins(insetLeft + style.dp(16), insetTop + style.dp(8), insetRight + style.dp(16), 0);
         search.setLayoutParams(q);
 
@@ -218,13 +234,13 @@ public final class LauncherActivity extends Activity implements AppStore.Listene
         b.setMargins(insetLeft + margin, insetTop + style.dp(8) + searchSpace, insetRight + margin, insetBottom + margin);
         bar.setLayoutParams(b);
 
-        int top = insetTop + searchSpace + (prefs.barBottom ? style.dp(8) : barHeight + margin + style.dp(4));
+        int top = searchSpace + (prefs.barBottom ? style.dp(8) : barHeight + margin + style.dp(4));
         int bottom = insetBottom + margin + (prefs.barBottom ? barHeight + margin : 0);
-        FrameLayout.LayoutParams s = (FrameLayout.LayoutParams) scroller.getLayoutParams();
-        // En vertical las apps pasan por debajo de la barra flotante; en horizontal quedan encima de ella.
-        s.setMargins(insetLeft, top, insetRight, prefs.horizontal ? bottom : 0);
-        scroller.setLayoutParams(s);
-        grid.setPadding(0, 0, 0, prefs.horizontal ? 0 : bottom);
+        FrameLayout.LayoutParams s = (FrameLayout.LayoutParams) content.getLayoutParams();
+        // En vertical las apps pasan por debajo de las barras de cristal; en horizontal quedan entre ellas.
+        s.setMargins(insetLeft, insetTop + (prefs.horizontal ? top : 0), insetRight, prefs.horizontal ? bottom : 0);
+        content.setLayoutParams(s);
+        grid.setPadding(0, prefs.horizontal ? 0 : top, 0, prefs.horizontal ? 0 : bottom);
     }
 
     /** Aplica tono y transparencia sin reconstruir nada: se puede llamar mientras se mueve el control. */
@@ -232,8 +248,9 @@ public final class LauncherActivity extends Activity implements AppStore.Listene
         style = new Style(this, prefs);
         root.setBackground(new ColorDrawable(style.background()));
         grid.applyStyle(style);
-        bar.applyStyle(style);
-        search.applyStyle(style);
+        bar.applyStyle(style, content);
+        search.applyStyle(style, content);
+        content.refreshGlass();
 
         Window window = getWindow();
         window.setStatusBarColor(Color.TRANSPARENT);
@@ -341,7 +358,8 @@ public final class LauncherActivity extends Activity implements AppStore.Listene
         scroller.scrollTo(0, 0);
         grid.animate().cancel();
         grid.setAlpha(0f);
-        grid.animate().alpha(1f).setDuration(180).start();
+        grid.animate().alpha(1f).setDuration(180)
+                .setUpdateListener(a -> content.refreshGlass()).start();
     }
 
     private void scrollToStart() {
@@ -361,6 +379,7 @@ public final class LauncherActivity extends Activity implements AppStore.Listene
 
     @Override public void onIconsLoaded() {
         grid.redrawIcons();
+        content.refreshGlass();
     }
 
     @Override public void onUsageChanged() {
@@ -406,6 +425,12 @@ public final class LauncherActivity extends Activity implements AppStore.Listene
             toast("Tu teléfono no permite abrir esta pantalla");
             return false;
         }
+    }
+
+    /** Muestra la pantalla de inicio del teléfono. */
+    void goHome() {
+        open(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
     boolean isDefaultLauncher() {

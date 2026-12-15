@@ -14,6 +14,10 @@ final class Prefs {
     static final int MIN_ZONE = 12, MAX_ZONE = 120, DEFAULT_ZONE = 32;
     static final int MIN_ICON = 36, MAX_ICON = 64;
 
+    static final int MAX_GLASS = 95;
+    static final int MIN_SEARCH_HEIGHT = 36, MAX_SEARCH_HEIGHT = 68;
+    static final int MIN_SEARCH_WIDTH = 45, MAX_SEARCH_WIDTH = 100;
+
     private final SharedPreferences main;
     private final SharedPreferences opened;
 
@@ -25,6 +29,9 @@ final class Prefs {
     int iconDp;
     boolean labels;
     boolean searchBar;
+    int searchHeight;       // dp
+    int searchWidth;        // porcentaje del ancho disponible
+    int glass;              // transparencia del cristal de las barras
     boolean barBottom;
     int swipeZone;          // altura en dp de la franja que abre el cajón desde el inicio
     boolean swipeEnabled;   // abrir deslizando, si están los permisos
@@ -43,6 +50,9 @@ final class Prefs {
         iconDp = clamp(main.getInt("icon", 54), MIN_ICON, MAX_ICON);
         labels = main.getBoolean("labels", true);
         searchBar = main.getBoolean("searchBar", true);
+        searchHeight = clamp(main.getInt("searchHeight", 46), MIN_SEARCH_HEIGHT, MAX_SEARCH_HEIGHT);
+        searchWidth = clamp(main.getInt("searchWidth", 100), MIN_SEARCH_WIDTH, MAX_SEARCH_WIDTH);
+        glass = clamp(main.getInt("glass", 60), 0, MAX_GLASS);
         barBottom = main.getBoolean("barBottom", true);
         systemUsage = main.getBoolean("systemUsage", false);
         swipeZone = readSwipeZone(context);
@@ -70,6 +80,9 @@ final class Prefs {
                 .putInt("icon", iconDp)
                 .putBoolean("labels", labels)
                 .putBoolean("searchBar", searchBar)
+                .putInt("searchHeight", searchHeight)
+                .putInt("searchWidth", searchWidth)
+                .putInt("glass", glass)
                 .putBoolean("barBottom", barBottom)
                 .putBoolean("systemUsage", systemUsage)
                 .putInt("swipeZone", swipeZone)

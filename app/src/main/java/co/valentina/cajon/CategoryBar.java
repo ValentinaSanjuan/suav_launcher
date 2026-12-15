@@ -64,9 +64,9 @@ final class CategoryBar extends FrameLayout {
         setClipToOutline(true);
     }
 
-    void applyStyle(Style style) {
+    void applyStyle(Style style, ContentFrame content) {
         this.style = style;
-        setBackground(style.hairlineBox(Style.alpha(style.surface(), 0.92f), dp(HEIGHT / 2f)));
+        setBackground(new GlassDrawable(this, content, style));
         divider.setBackgroundColor(style.ink(0.2f));
         gear.setColorFilter(style.ink(0.85f));
         gear.setBackground(style.ripple(0, 0));
@@ -116,8 +116,8 @@ final class CategoryBar extends FrameLayout {
 
     private void styleChip(TextView chip, boolean on) {
         if (style == null) return;
-        chip.setTextColor(style.ink(on ? 1f : 0.62f));
-        chip.setBackground(style.ripple(on ? style.ink(0.13f) : 0, dp(17)));
+        chip.setTextColor(style.ink(on ? 1f : 0.74f));
+        chip.setBackground(style.ripple(on ? style.ink(0.15f) : 0, dp(17)));
         chip.setSelected(on);
     }
 
