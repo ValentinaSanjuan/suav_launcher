@@ -1,0 +1,47 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace = 'co.valentina.cajon'
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = 'co.valentina.cajon'
+        minSdk = 26          // Android 8.0
+        targetSdk = 35
+        // En GitHub cada compilación sube de versión para poder instalarse encima de la anterior.
+        versionCode = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+        versionName = "1.0.${versionCode}"
+    }
+
+    signingConfigs {
+        // Firma fija dentro del proyecto: permite actualizar la app sin desinstalarla.
+        // Para publicar en Google Play crea una firma privada y no la subas al repositorio.
+        personal {
+            storeFile = file('firma.jks')
+            storePassword = 'cajon-launcher'
+            keyAlias = 'cajon'
+            keyPassword = 'cajon-launcher'
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig = signingConfigs.personal
+        }
+        release {
+            signingConfig = signingConfigs.personal
+            minifyEnabled = false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    lint {
+        checkReleaseBuilds = false
+    }
+}
